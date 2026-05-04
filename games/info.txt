@@ -1,2 +1,2 @@
+title: Mortal Kombat II; dirName: mk2
 title: Need for Speed III: Hot Pursuit; dirName: nfs3
-title: Heart of Darkness; dirName: heart_of_darkness
