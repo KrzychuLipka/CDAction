@@ -1,0 +1,19 @@
+{
+  "name": "cdaction",
+  "version": "1.0.0",
+  "description": "",
+  "main": "main.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "start": "electron .",
+    "build": "electron-packager . CDActionLauncher --platform=win32 --arch=x64 --out=dist --overwrite --icon=logo.ico"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "devDependencies": {
+    "electron": "^41.5.0",
+    "electron-packager": "^17.1.2"
+  }
+}

@@ -1,0 +1,2 @@
+title: Need for Speed III: Hot Pursuit; dirName: nfs3
+title: Heart of Darkness; dirName: heart_of_darkness

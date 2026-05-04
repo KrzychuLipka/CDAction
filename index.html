@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <title>CD Action</title>
+
+    <style>
+        html,
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            height: 100%;
+            background: #000;
+            font-family: Arial, sans-serif;
+        }
+
+        canvas {
+            display: block;
+        }
+
+        /* ===== START SCREEN ===== */
+
+        #startScreen {
+            position: absolute;
+            inset: 0;
+            background: black;
+            color: red;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            font-size: 22px;
+            z-index: 10;
+            text-align: center;
+        }
+
+        .gameItem {
+            margin-top: 20px;
+            cursor: pointer;
+            color: white;
+            font-size: 20px;
+        }
+
+        .gameItem:hover {
+            color: red;
+        }
+
+        /* ===== UI ===== */
+
+        .ui {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 40px;
+            pointer-events: none;
+        }
+
+        .panel {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+            pointer-events: auto;
+            align-items: center;
+        }
+
+        .panel img {
+            width: 360px;
+            cursor: pointer;
+            border: 3px solid red;
+            transition: transform 0.15s ease;
+        }
+
+        .panel img:hover {
+            transform: scale(1.05);
+        }
+
+        .btn {
+            width: 360px;
+            padding: 12px;
+            background: black;
+            color: red;
+            border: 2px solid red;
+            cursor: pointer;
+            font-weight: bold;
+            text-transform: uppercase;
+        }
+
+        .btn:hover {
+            background: #200000;
+        }
+
+        @media (max-width: 768px) {
+            .ui {
+                flex-direction: column;
+                justify-content: center;
+                gap: 30px;
+            }
+
+            .panel img,
+            .btn {
+                width: 260px;
+            }
+        }
+
+        #exitBtn {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            z-index: 9999;
+
+            width: 160px;
+            padding: 10px;
+
+            background: black;
+            color: red;
+            border: 2px solid red;
+
+            cursor: pointer;
+            font-weight: bold;
+            text-transform: uppercase;
+        }
+
+        #exitBtn:hover {
+            background: #200000;
+        }
+    </style>
+</head>
+
+<body>
+    <!-- ===== START SCREEN ===== -->
+    <div id="startScreen">
+        <div>WYBIERZ GRĘ</div>
+    </div>
+
+    <script src="libs/three.min.js"></script>
+
+    <script>
+        const { ipcRenderer } = require('electron');
+
+        function exitApp() {
+            ipcRenderer.send('exit-app');
+        }
+
+        /* =========================
+           THREE SETUP
+        ========================= */
+
+        const scene = new THREE.Scene();
+
+        const camera = new THREE.PerspectiveCamera(
+            35,
+            window.innerWidth / window.innerHeight,
+            0.1,
+            1000
+        );
+
+        camera.position.set(0, 0, 2.5);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setPixelRatio(window.devicePixelRatio);
+        renderer.setSize(window.innerWidth, window.innerHeight);
+
+        renderer.outputColorSpace = THREE.SRGBColorSpace;
+        renderer.toneMapping = THREE.NoToneMapping;
+
+        document.body.appendChild(renderer.domElement);
+
+        const loader = new THREE.TextureLoader();
+
+        const loadTex = (path) => {
+            const tex = loader.load(path);
+            tex.colorSpace = THREE.SRGBColorSpace;
+            tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+            tex.minFilter = THREE.LinearFilter;
+            tex.magFilter = THREE.LinearFilter;
+            return tex;
+        };
+
+        /* =========================
+           STATE
+        ========================= */
+
+        let games = [];
+        let currentGame = null;
+        let cube = null;
+
+        let music = null;
+        let musicOn = false;
+
+        /* =========================
+           LOAD GAME LIST
+        ========================= */
+
+        fetch('./games/info.txt')
+            .then(r => r.text())
+            .then(text => {
+
+                games = text
+                    .split('\n')
+                    .filter(l => l.trim())
+                    .map(line => {
+                        const obj = {};
+                        line.split(';').forEach(p => {
+                            const [k, v] = p.split(':').map(x => x.trim());
+                            obj[k] = v;
+                        });
+                        return obj;
+                    });
+
+                renderStartScreen();
+            });
+
+        /* =========================
+           START MENU
+        ========================= */
+
+        function renderStartScreen() {
+            const el = document.getElementById('startScreen');
+
+            el.innerHTML = '<div style="color:red;font-size:26px">WYBIERZ GRĘ</div>';
+
+            games.forEach(game => {
+                const div = document.createElement('div');
+                div.className = 'gameItem';
+                div.innerText = game.title;
+                div.onclick = () => loadGame(game);
+                el.appendChild(div);
+            });
+        }
+
+        /* =========================
+           LOAD GAME
+        ========================= */
+
+        function loadGame(game) {
+
+            currentGame = game;
+
+            document.getElementById('startScreen').style.display = 'none';
+
+            /* ===== UI IMAGES ===== */
+            document.getElementById('cdImage').src =
+                `./games/${game.dirName}/cd.png`;
+
+            document.getElementById('manualImage').src =
+                `./games/${game.dirName}/manual.jpg`;
+
+            /* ===== GAME FILES ===== */
+            loadBox(game.dirName);
+
+            setupAudio(game.dirName);
+        }
+
+        /* =========================
+           BOX
+        ========================= */
+
+        function loadBox(dir) {
+
+            loader.load(`./games/${dir}/front.jpg`, (frontTex) => {
+
+                frontTex.colorSpace = THREE.SRGBColorSpace;
+
+                const aspect = frontTex.image.height / frontTex.image.width;
+
+                const geometry = new THREE.BoxGeometry(1, 1 * aspect, 0.15);
+
+                const tex = (name) => loadTex(`./games/${dir}/${name}.jpg`);
+
+                const materials = [
+                    new THREE.MeshBasicMaterial({ map: tex('right') }),
+                    new THREE.MeshBasicMaterial({ map: tex('left') }),
+                    new THREE.MeshBasicMaterial({ color: 0x111111 }),
+                    new THREE.MeshBasicMaterial({ color: 0x111111 }),
+                    new THREE.MeshBasicMaterial({ map: frontTex }),
+                    new THREE.MeshBasicMaterial({ map: tex('back') })
+                ];
+
+                cube = new THREE.Mesh(geometry, materials);
+                scene.add(cube);
+            });
+        }
+
+        /* =========================
+           MUSIC
+        ========================= */
+
+        function setupAudio(dir) {
+            music = new Audio(`./games/${dir}/soundtrack.mp4`);
+            music.loop = true;
+        }
+
+        function toggleMusic(btn) {
+
+            if (!music) return;
+
+            musicOn = !musicOn;
+
+            if (musicOn) {
+                music.play();
+                btn.innerText = "WYŁĄCZ MUZYKĘ";
+            } else {
+                music.pause();
+                btn.innerText = "WŁĄCZ MUZYKĘ";
+            }
+        }
+
+        /* =========================
+           MENU RESET
+        ========================= */
+
+        function goToMenu() {
+
+            if (music) {
+                music.pause();
+                music.currentTime = 0;
+            }
+
+            musicOn = false;
+
+            if (cube) {
+                scene.remove(cube);
+                cube = null;
+            }
+
+            currentGame = null;
+
+            document.getElementById('startScreen').style.display = 'flex';
+
+            renderStartScreen();
+        }
+
+        /* =========================
+           LOOP
+        ========================= */
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            if (cube) cube.rotation.y += 0.003;
+
+            renderer.render(scene, camera);
+        }
+
+        animate();
+
+        /* =========================
+           RESIZE
+        ========================= */
+
+        window.addEventListener('resize', () => {
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+        });
+
+    </script>
+
+    <!-- =========================
+     UI
+========================= -->
+
+    <div class="ui">
+
+        <div class="panel">
+
+            <img id="cdImage" src="" onclick="
+            if (!currentGame) return;
+            const a = document.createElement('a');
+            a.href = `./games/${currentGame.dirName}/game.bat`;
+            a.download = 'game.bat';
+            a.click();
+        ">
+
+            <button class="btn" onclick="toggleMusic(this)">
+                WŁĄCZ MUZYKĘ
+            </button>
+
+            <button class="btn" onclick="goToMenu()">
+                MENU
+            </button>
+
+        </div>
+
+        <div class="panel">
+
+            <img onclick="
+            if (!currentGame) return;
+            window.open(`./games/${currentGame.dirName}/manual.pdf`, '_blank');
+        " src="" id="manualImage">
+
+        </div>
+
+    </div>
+
+
+    <button id="exitBtn" onclick="exitApp()">
+        WYJŚCIE
+    </button>
+
+</body>
+
+</html>
